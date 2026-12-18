@@ -1,0 +1,217 @@
+### 7 Foods Simple - try every endpoint from VS Code.
+### Install the "REST Client" extension, then click "Send Request" above any request.
+### Run `npm run seed` first. Demo accounts use the password: Password123
+### (admin@7foods.test, seller@7foods.test, customer@7foods.test)
+
+@base = http://localhost:4000/api
+
+### Is the server alive?  (Day 1)
+GET {{base}}/health
+
+### Register  (Day 2)  - role can be "customer" or "seller"
+POST {{base}}/auth/register
+Content-Type: application/json
+
+{ "name": "Chidi Student", "email": "chidi@example.com", "password": "Password123", "role": "customer" }
+
+### Login  (Day 2) - returns an access token AND a refresh token
+# @name loginCustomer
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{ "email": "customer@7foods.test", "password": "Password123" }
+
+###
+@customer = {{loginCustomer.response.body.data.accessToken}}
+@customerRefresh = {{loginCustomer.response.body.data.refreshToken}}
+
+# @name loginSeller
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{ "email": "seller@7foods.test", "password": "Password123" }
+
+###
+@seller = {{loginSeller.response.body.data.accessToken}}
+
+# @name loginAdmin
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{ "email": "admin@7foods.test", "password": "Password123" }
+
+###
+@admin = {{loginAdmin.response.body.data.accessToken}}
+
+### Who am I?  (Day 3)
+GET {{base}}/auth/me
+Authorization: Bearer {{customer}}
+
+### Trade the refresh token for a NEW pair  (Day 3) - the old refresh token stops working
+POST {{base}}/auth/refresh
+Content-Type: application/json
+
+{ "refreshToken": "{{customerRefresh}}" }
+
+### Logout  (Day 3) - paste a refresh token here
+POST {{base}}/auth/logout
+Content-Type: application/json
+
+{ "refreshToken": "{{customerRefresh}}" }
+
+### Categories  (Day 4)
+# @name categories
+GET {{base}}/categories
+
+###
+@categoryId = {{categories.response.body.data[0]._id}}
+
+### Admin creates a category  (Day 4)
+POST {{base}}/categories
+Authorization: Bearer {{admin}}
+Content-Type: application/json
+
+{ "name": "Snacks" }
+
+### Products: list, search, filter, pages  (Day 4)
+# @name products
+GET {{base}}/products?search=jollof&limit=5
+
+###
+@productId = {{products.response.body.data.items[0]._id}}
+
+GET {{base}}/products/{{productId}}
+
+### A seller creates a product  (Day 4) - try it with {{customer}} to see a 403
+POST {{base}}/products
+Authorization: Bearer {{seller}}
+Content-Type: application/json
+
+{ "name": "Pepper Soup", "description": "Hot goat meat pepper soup", "price": 3000, "stock": 20, "category": "{{categoryId}}" }
+
+### Cart  (Day 5)
+POST {{base}}/cart/items
+Authorization: Bearer {{customer}}
+Content-Type: application/json
+
+{ "productId": "{{productId}}", "quantity": 2 }
+
+###
+GET {{base}}/cart
+Authorization: Bearer {{customer}}
+
+###
+PATCH {{base}}/cart/items/{{productId}}
+Authorization: Bearer {{customer}}
+Content-Type: application/json
+
+{ "quantity": 1 }
+
+### Checkout: turns the cart into an unpaid order  (Day 6)
+# @name checkout
+POST {{base}}/orders/checkout
+Authorization: Bearer {{customer}}
+Content-Type: application/json
+
+{ "deliveryAddress": "12 Allen Avenue, Ikeja, Lagos" }
+
+###
+@orderId = {{checkout.response.body.data._id}}
+
+GET {{base}}/orders
+Authorization: Bearer {{customer}}
+
+### Cancel it  (Day 6)
+PATCH {{base}}/orders/{{orderId}}/cancel
+Authorization: Bearer {{customer}}
+
+### Start a payment  (Day 7) - the amount comes from the ORDER. The answer holds the checkout link and the reference.
+# @name startPayment
+POST {{base}}/payments
+Authorization: Bearer {{customer}}
+Content-Type: application/json
+
+{ "orderId": "{{orderId}}" }
+
+###
+@reference = {{startPayment.response.body.data.reference}}
+
+### Click it again: you get the SAME reference (a double click never creates two payments)  (Day 7)
+POST {{base}}/payments
+Authorization: Bearer {{customer}}
+Content-Type: application/json
+
+{ "orderId": "{{orderId}}" }
+
+### FAKE GATEWAY ONLY: "the customer pressed Pay on the checkout page"  (Day 7)
+### Use "outcome": "failed" first and see the order stay unpaid, then start a new payment and use "success".
+POST {{base}}/payments/dev/simulate
+Authorization: Bearer {{customer}}
+Content-Type: application/json
+
+{ "reference": "{{reference}}", "outcome": "success" }
+
+### The customer's browser asks "did my payment go through?"  (Day 7) - safe to call again and again
+GET {{base}}/payments/verify/{{reference}}
+Authorization: Bearer {{customer}}
+
+### My payments (an admin sees all; try ?status=refund_due)  (Day 7)
+GET {{base}}/payments
+Authorization: Bearer {{customer}}
+
+### A forged webhook is refused with 401 (no valid signature)  (Day 7)
+POST {{base}}/payments/webhook
+Content-Type: application/json
+
+{ "event": "charge.success", "data": { "reference": "{{reference}}" } }
+
+### Admin pays back a refund_due payment - paste its _id  (Day 7)
+# POST {{base}}/payments/<payment id>/refund
+# Authorization: Bearer {{admin}}
+
+### Admin marks a PAID order delivered  (Day 7)
+PATCH {{base}}/orders/{{orderId}}/deliver
+Authorization: Bearer {{admin}}
+
+### Seller uploads a picture for THEIR product  (Day 9) - the form field must be called "image"
+### (Do not write a Content-Type header by hand for the file part: the boundary must match.)
+POST {{base}}/products/{{productId}}/images
+Authorization: Bearer {{seller}}
+Content-Type: multipart/form-data; boundary=----7foods
+
+------7foods
+Content-Disposition: form-data; name="image"; filename="jollof.jpg"
+Content-Type: image/jpeg
+
+< ./scripts/sample/jollof.jpg
+------7foods--
+
+### Delete a picture - paste an image _id from the product  (Day 9)
+# DELETE {{base}}/products/{{productId}}/images/<image id>
+# Authorization: Bearer {{seller}}
+
+### AI for sellers: a description and search tags from a name  (Day 10)
+POST {{base}}/ai/describe
+Authorization: Bearer {{seller}}
+Content-Type: application/json
+
+{ "name": "Peppered Snail", "ingredients": ["snail", "scotch bonnet", "onion"] }
+
+### AI for sellers: a PHOTO becomes a DRAFT listing (nothing is saved)  (Day 10)
+POST {{base}}/ai/listing-from-photo
+Authorization: Bearer {{seller}}
+Content-Type: multipart/form-data; boundary=----7foods
+
+------7foods
+Content-Disposition: form-data; name="image"; filename="jollof.jpg"
+Content-Type: image/jpeg
+
+< ./scripts/sample/jollof.jpg
+------7foods--
+
+### AI for customers: "what should I eat?" - answers with REAL products and database prices  (Day 10)
+POST {{base}}/ai/assistant
+Authorization: Bearer {{customer}}
+Content-Type: application/json
+
+{ "message": "something with suya or zobo please" }
